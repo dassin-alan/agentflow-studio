@@ -1,17 +1,26 @@
 name: CI
-
 on:
+  pull_request:
   push:
     branches: [master]
-  pull_request:
-
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  test:
+  verify:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 20
-      - name: Run local runtime tests
-        run: node tests/local-runtime.test.js
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node tests/local-runtime.test.js
+      - run: npm ci --prefix checks/browser --ignore-scripts
+      - run: node checks/browser/node_modules/playwright/cli.js install --with-deps chromium
+      - run: node checks/browser/smoke.mjs

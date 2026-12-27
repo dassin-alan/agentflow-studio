@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "tasks"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "agentflow.runrecord.v0.3"
+    },
+    "version": {
+      "type": "string"
+    },
+    "runtime": {
+      "const": "local"
+    },
+    "goal": {
+      "type": "string"
+    },
+    "currentStepId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "$ref": "agent.schema.json"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "$ref": "task.schema.json"
+      }
+    },
+    "workflow": {
+      "type": "array",
+      "items": {
+        "$ref": "workflow.schema.json"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "output.schema.json"
+      }
+    },
+    "logs": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}

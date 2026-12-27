@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+- Validate the graph, log shapes and task results before importing a record. Keep v0.2 storage and migrate older exports. Preserve the active step on round trips.
+- Add five schemas, a portable example, invalid-import checks and a browser reload test.
 
 - Added downstream task invalidation when a completed dependency is rolled back (post-v0.2.1 fix, commit `bd04c86`).
 - Added a GitHub Actions CI workflow that runs the local runtime tests on pushes to `master` and on every pull request.
