@@ -348,7 +348,7 @@
       <div>
         <h1 class="text-base font-semibold tracking-tight text-white flex items-center gap-2">
           AgentFlow Studio
-          <span class="text-[10px] text-cyan-400 bg-cyan-950/50 border border-cyan-800/40 px-2 py-0.5 rounded-full font-normal">v0.2.1</span>
+          <span class="text-[10px] text-cyan-400 bg-cyan-950/50 border border-cyan-800/40 px-2 py-0.5 rounded-full font-normal">v0.3.0</span>
         </h1>
         <p class="text-xs text-zinc-500" data-i18n="header.subtitle">Multi-Agent Local Orchestration Workspace</p>
       </div>
@@ -433,6 +433,7 @@
           <span class="text-[10px] text-cyan-400 bg-cyan-950/50 border border-cyan-800/30 px-2 py-0.5 rounded-full" data-i18n="intake.mode">Orchestrator Mode</span>
         </div>
         <div class="relative">
+          <p id="storageWarning" hidden role="alert" class="text-amber-300 text-sm mb-3"></p>
           <textarea id="goalInput" class="w-full text-sm font-sans" style="min-height: 90px; resize: vertical;" placeholder="Describe what you want to build..." data-i18n-placeholder="intake.placeholder"></textarea>
         </div>
         <div class="pipeline mt-4">
@@ -597,7 +598,7 @@
 
   <footer class="border-t border-white/5 bg-zinc-950/40 px-6 py-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between text-[11px] text-zinc-500 mt-6">
     <div class="flex items-center gap-4 flex-wrap">
-      <span data-i18n="footer.runtime">AgentFlow v0.2.1 - Dependency-aware Local Runtime</span>
+      <span data-i18n="footer.runtime">AgentFlow v0.3.0 - Dependency-aware Local Runtime</span>
       <span class="text-zinc-700">·</span>
       <span data-i18n="footer.localFirst">Local-first orchestration</span>
       <span class="text-zinc-700">·</span>
@@ -615,12 +616,13 @@
 
 <script>
 // ============================================================
-// AgentFlow v0.2.1 - Dependency-aware Local Runtime
+// AgentFlow v0.3.0 - Dependency-aware Local Runtime
 // ============================================================
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const STORAGE_KEY = "agentflow:v0.2:state";
-const RUN_RECORD_SCHEMA_VERSION = "agentflow.runrecord.v0.2";
+const RUN_RECORD_SCHEMA_VERSION = "agentflow.runrecord.v0.3";
+const OUTPUT_SCHEMA_VERSION = "agentflow.output.v0.3";
 const MAX_LOGS = 200;
 const LANGUAGE_STORAGE_KEY = "agentflow:ui-language";
 const SUPPORTED_LANGUAGES = ["en", "zh-CN"];
@@ -689,7 +691,7 @@ const translations = {
     "logs.waiting": "Waiting for workflow activity.",
     "panel.telemetry": "Telemetry State",
     "telemetry.live": "Live",
-    "footer.runtime": "AgentFlow v0.2.1 - Dependency-aware Local Runtime",
+    "footer.runtime": "AgentFlow v0.3.0 - Dependency-aware Local Runtime",
     "footer.localFirst": "Local-first orchestration",
     "footer.replayable": "Replayable agent handoffs",
     "footer.poweredBy": "Powered by",
@@ -834,7 +836,7 @@ const translations = {
     "logs.waiting": "正在等待工作流活动。",
     "panel.telemetry": "遥测状态",
     "telemetry.live": "实时",
-    "footer.runtime": "AgentFlow v0.2.1 - 依赖感知本地运行时",
+    "footer.runtime": "AgentFlow v0.3.0 - 依赖感知本地运行时",
     "footer.localFirst": "本地优先编排",
     "footer.replayable": "可重放 Agent 交接",
     "footer.poweredBy": "技术支持",
@@ -1122,12 +1124,12 @@ function normalizeTask(task, index) {
   const status = taskStatuses.includes(task.status) ? task.status : "planned";
   return {
     id: task.id || "task_" + (index + 1),
-    order: Number(task.order || index + 1),
+    order: Number(task.order ?? index + 1),
     title: task.title || "Untitled task",
     agent: agents.some(agent => agent.id === task.agent) ? task.agent : "commander",
     status,
     brief: task.brief || "",
-    expectedOutput: task.expectedOutput || task.expected_output || "Structured response with summary, main output, issues, and next steps.",
+    expectedOutput: task.expectedOutput ?? task.expected_output ?? "Structured response with summary, main output, issues, and next steps.",
     dependsOn: normalizeDependsOn(task.dependsOn || task.depends_on),
     output: task.output || "",
     updatedAt: task.updatedAt || nowIso()
@@ -1151,7 +1153,7 @@ function taskToStep(task) {
 
 function normalizeState(input) {
   const base = createInitialState(input && input.goal ? input.goal : "");
-  const normalized = Object.assign(base, input || {});
+  const normalized = {...base, ...(input || {})};
   normalized.version = VERSION;
   normalized.schemaVersion = normalized.schemaVersion || RUN_RECORD_SCHEMA_VERSION;
   normalized.agents = clone(agents);
@@ -1192,12 +1194,34 @@ function syncWindow() {
   window.AgentFlowState = state;
 }
 
+function currentOutputs(tasks, outputs) {
+  const byId = new Map(outputs.map(entry => [entry.taskId, entry]));
+  return tasks.filter(task => task.output || byId.has(task.id)).map(task => {
+    const old = byId.get(task.id);
+    const same = old && (old.agentId ?? old.agent) === task.agent &&
+      (old.summary ?? old.output) === task.output;
+    return {
+      schemaVersion: OUTPUT_SCHEMA_VERSION, taskId: task.id, agentId: task.agent,
+      executionMode: same && old.executionMode === "demo" ? "demo" : "manual",
+      status: task.status, summary: task.output,
+      submittedAt: (same && old.submittedAt) || task.updatedAt,
+      artifacts: same && old.artifacts || [],
+      evidence: same && old.evidence || [],
+      limitations: same && old.limitations || []
+    };
+  });
+}
+
+let preserveUnknownStorage = false;
 function saveState() {
+  state.schemaVersion = RUN_RECORD_SCHEMA_VERSION;
+  state.outputs = currentOutputs(state.tasks, state.outputs);
   state.updatedAt = nowIso();
   syncWindow();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (!preserveUnknownStorage) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (error) {
+    preserveUnknownStorage = true;
     console.warn("AgentFlow localStorage save failed", error);
   }
 }
@@ -1206,10 +1230,13 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const restored = normalizeState(JSON.parse(raw));
+      const record = migrateRunRecord(JSON.parse(raw));
+      if (!validateRunRecord(record).valid) throw Error("Cannot read saved protocol");
+      const restored = normalizeState(record);
       if (restored.tasks.length || restored.goal || restored.logs.length > 1) return restored;
     }
   } catch (error) {
+    preserveUnknownStorage = true;
     console.warn("AgentFlow localStorage restore failed", error);
   }
   return createDemoState();
@@ -1277,6 +1304,7 @@ function createDemoState() {
     outputs: tasks.filter(task => task.output).map(task => ({
       taskId: task.id,
       agent: task.agent,
+      executionMode: "demo",
       output: task.output,
       submittedAt: stamp
     })),
@@ -1389,6 +1417,7 @@ function deleteTask(taskId) {
   const task = findTask(taskId);
   if (!task) return;
   if (!confirm(t("confirm.deleteTask", { title: task.title }))) return;
+  state.outputs = state.outputs.filter(item => item.taskId !== taskId);
   state.tasks = state.tasks.filter(item => item.id !== taskId).map((item, index) => Object.assign(item, { order: index + 1 }));
   state.tasks.forEach(item => {
     item.dependsOn = normalizeDependsOn(item.dependsOn).filter(id => id !== taskId);
@@ -1656,32 +1685,49 @@ function createRunRecord() {
     tasks: clone(state.tasks),
     workflow: clone(state.workflow),
     logs: clone(state.logs),
+    currentStepId: state.currentStepId,
     outputs: clone(state.outputs),
     finalMarkdown: state.finalMarkdown
   };
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function migrateRunRecord(record) {
-  if (!record || typeof record !== "object" || Array.isArray(record)) return record;
+  if (!isRecord(record)) return record;
   const migrated = clone(record);
+  if (record.schemaVersion !== undefined && record.schemaVersion !== "agentflow.runrecord.v0.2") return migrated;
+
+  migrated.schemaVersion = RUN_RECORD_SCHEMA_VERSION;
   migrated.version = migrated.version || "0.1.x";
-  migrated.schemaVersion = migrated.schemaVersion || RUN_RECORD_SCHEMA_VERSION;
-  if (migrated.final_markdown && !migrated.finalMarkdown) migrated.finalMarkdown = migrated.final_markdown;
-  if (Array.isArray(migrated.tasks)) {
-    migrated.tasks = migrated.tasks.map(task => {
-      const next = Object.assign({}, task);
-      if (next.expected_output && !next.expectedOutput) next.expectedOutput = next.expected_output;
-      if (next.depends_on && !next.dependsOn) next.dependsOn = next.depends_on;
-      next.dependsOn = normalizeDependsOn(next.dependsOn);
-      return next;
-    });
+  if (migrated.finalMarkdown === undefined) migrated.finalMarkdown = migrated.final_markdown;
+  delete migrated.final_markdown;
+  for (const list of [migrated.tasks, migrated.workflow]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!isRecord(item)) continue;
+      if (item.expected_output && !item.expectedOutput) item.expectedOutput = item.expected_output;
+      if (list === migrated.workflow && item.taskId === undefined) item.taskId = item.id;
+      if (item.dependsOn !== undefined && item.depends_on !== undefined &&
+          JSON.stringify(item.dependsOn) !== JSON.stringify(item.depends_on)) continue;
+      if (item.dependsOn === undefined) item.dependsOn = item.depends_on;
+      delete item.depends_on;
+      if (typeof item.dependsOn === "string") item.dependsOn = normalizeDependsOn(item.dependsOn);
+    }
   }
-  if (Array.isArray(migrated.workflow)) {
-    migrated.workflow = migrated.workflow.map(step => {
-      const next = Object.assign({}, step);
-      if (next.depends_on && !next.dependsOn) next.dependsOn = next.depends_on;
-      next.dependsOn = normalizeDependsOn(next.dependsOn);
-      return next;
+  if (Array.isArray(migrated.outputs) && Array.isArray(migrated.tasks)) {
+    migrated.outputs = migrated.outputs.map(item => {
+      if (!isRecord(item) || item.schemaVersion !== undefined) return item;
+      const task = migrated.tasks.find(t => t?.id === item.taskId);
+      if (task && task.output === undefined) task.output = item.output;
+      if (typeof item.output !== "string" || typeof item.agent !== "string") return item;
+      // Older clients kept a stale submitted copy after the user edited a task.
+      const unchanged = task && task.output === item.output && task.agent === item.agent;
+      return {schemaVersion: OUTPUT_SCHEMA_VERSION, taskId: item.taskId, agentId: task?.agent,
+        status: task?.status, summary: task?.output, submittedAt: unchanged ? item.submittedAt : task?.updatedAt,
+        executionMode: "manual", artifacts: [], evidence: [], limitations: []};
     });
   }
   return migrated;
@@ -1692,18 +1738,59 @@ function validateRunRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     return { valid: false, errors: ["RunRecord must be an object."] };
   }
-  if (!Array.isArray(record.tasks)) errors.push("tasks must be an array.");
-  if (record.workflow !== undefined && !Array.isArray(record.workflow)) errors.push("workflow must be an array when present.");
+  if (record.schemaVersion !== undefined && record.schemaVersion !== RUN_RECORD_SCHEMA_VERSION) {
+    errors.push("Unsupported RunRecord schemaVersion.");
+  }
+  if (record.runtime !== undefined && record.runtime !== "local") errors.push("Expected local runtime.");
+  if (record.runId === "" || record.final_markdown !== undefined) errors.push("Invalid run metadata.");
+  for (const field of ["version", "goal", "runId", "finalMarkdown", "status", "createdAt", "updatedAt"]) {
+    if (record[field] !== undefined && typeof record[field] !== "string") errors.push(field + " must be a string.");
+  }
+  for (const field of ["tasks", "workflow", "outputs", "logs", "agents"]) {
+    if (field !== "tasks" && record[field] === undefined) continue;
+    if (!Array.isArray(record[field]) || !record[field].every(isRecord)) {
+      errors.push(field + " must be an array of objects.");
+    }
+  }
+  if (errors.length) return {valid: false, errors};
+  const texts = value => Array.isArray(value) && value.every(item => typeof item === "string");
+  const byId = new Map(record.tasks.map(task => [task.id, task]));
+  if (record.currentStepId != null && !byId.has(record.currentStepId)) errors.push("Unknown current step.");
+  for (const agent of record.agents || []) {
+    if (!agents.some(a => a.id === agent.id) || typeof agent.name !== "string") errors.push("Invalid agent.");
+  }
+  for (const log of record.logs || []) {
+    if (["actor", "action", "time", "message"].some(key => log[key] !== undefined && typeof log[key] !== "string")) {
+      errors.push("Invalid log entry.");
+    }
+  }
+  const reported = new Set();
+  for (const entry of record.outputs || []) {
+    const task = byId.get(entry.taskId);
+    if (!task || reported.has(entry.taskId) || entry.schemaVersion !== OUTPUT_SCHEMA_VERSION ||
+        !["manual", "demo"].includes(entry.executionMode) || entry.agentId !== task.agent ||
+        entry.status !== task.status || typeof entry.summary !== "string" || entry.summary !== task.output ||
+        (entry.submittedAt !== undefined && typeof entry.submittedAt !== "string") ||
+        !texts(entry.artifacts) || !texts(entry.evidence) || !texts(entry.limitations)) {
+      errors.push("Output must match one task, owner, status and text.");
+    }
+    reported.add(entry.taskId);
+  }
   if (Array.isArray(record.tasks)) {
     const seenIds = new Set();
     const taskIds = new Set();
     record.tasks.forEach((task, index) => {
       ["id", "title", "agent", "status"].forEach(field => {
-        if (!task[field]) errors.push("tasks[" + index + "]." + field + " is required.");
+        if (typeof task[field] !== "string" || !task[field].trim()) errors.push("tasks[" + index + "]." + field + " is required.");
       });
       if (task.status && !taskStatuses.includes(task.status)) errors.push("tasks[" + index + "].status is invalid.");
       if (task.agent && !agents.some(agent => agent.id === task.agent)) errors.push("tasks[" + index + "].agent is unknown.");
-      if (task.dependsOn !== undefined && !Array.isArray(task.dependsOn)) errors.push("tasks[" + index + "].dependsOn must be an array.");
+      for (const field of ["output", "brief", "expectedOutput", "updatedAt"]) {
+        if (task[field] !== undefined && typeof task[field] !== "string") errors.push("Invalid task " + field);
+      }
+      if (task.order !== undefined && !Number.isSafeInteger(task.order)) errors.push("Invalid task order.");
+      if (task.depends_on !== undefined) errors.push("Use dependsOn in v0.3.");
+      if (task.dependsOn !== undefined && (!texts(task.dependsOn) || task.dependsOn.some(dep => !dep.trim()) || new Set(task.dependsOn).size !== task.dependsOn.length)) errors.push("tasks[" + index + "].dependsOn must be an array.");
       // Duplicate task ID check
       if (task.id) {
         if (seenIds.has(task.id)) {
@@ -1714,6 +1801,7 @@ function validateRunRecord(record) {
         }
       }
     });
+    if (errors.length) return {valid: false, errors};
     // dependsOn reference + self-dependency checks
     record.tasks.forEach((task, index) => {
       const deps = normalizeDependsOn(task.dependsOn);
@@ -1731,12 +1819,17 @@ function validateRunRecord(record) {
   }
   // Workflow step <-> task mapping validation
   if (Array.isArray(record.workflow) && Array.isArray(record.tasks)) {
-    const taskIdSet = new Set(record.tasks.map(t => t.id));
+    const mapped = new Set();
     record.workflow.forEach((step, index) => {
-      const stepId = step.taskId || step.id;
-      if (stepId && !taskIdSet.has(stepId)) {
+      const stepId = step.taskId;
+      const owner = byId.get(stepId);
+      if (!owner || mapped.has(stepId) || step.depends_on !== undefined ||
+          (step.prompt !== undefined && typeof step.prompt !== "string") || (step.agent !== undefined && step.agent !== owner.agent) ||
+          (step.dependsOn !== undefined && (!texts(step.dependsOn) ||
+           JSON.stringify(step.dependsOn) !== JSON.stringify(owner.dependsOn || [])))) {
         errors.push("workflow[" + index + "] references unknown task: " + stepId);
       }
+      mapped.add(stepId);
     });
   }
   return { valid: errors.length === 0, errors };
@@ -1745,10 +1838,10 @@ function validateRunRecord(record) {
 function detectDependencyCycles(tasks) {
   const errors = [];
   if (!Array.isArray(tasks) || tasks.length === 0) return errors;
-  const taskMap = {};
+  const taskMap = Object.create(null);
   tasks.forEach(t => { taskMap[t.id] = t; });
   const WHITE = 0, GRAY = 1, BLACK = 2;
-  const color = {};
+  const color = Object.create(null);
   tasks.forEach(t => { color[t.id] = WHITE; });
 
   function dfs(nodeId, path) {
@@ -1782,7 +1875,14 @@ function importRunRecord(record) {
     renderAll();
     return false;
   }
-  state = normalizeState(migrated);
+  // Build a candidate before touching the active run. Tasks own the workflow.
+  const next = normalizeState({...migrated, workflow: []});
+  next.workflow = next.tasks.map(task => {
+    const step = migrated.workflow?.find(item => (item.taskId || item.id) === task.id);
+    return {...taskToStep(task), prompt: typeof step?.prompt === "string" ? step.prompt : ""};
+  });
+  preserveUnknownStorage = false;
+  state = next;
   getEl("goalInput").value = state.goal || "";
   getEl("finalOutput").textContent = state.finalMarkdown || "";
   if (!state.finalMarkdown) {
@@ -1909,6 +2009,7 @@ function clearLocalState() {
   if (!confirm(t("confirm.clearState"))) return;
   try {
     localStorage.removeItem(STORAGE_KEY);
+    preserveUnknownStorage = false;
   } catch (error) {
     console.warn("AgentFlow localStorage clear failed", error);
   }
@@ -1970,6 +2071,9 @@ function getDependencyBadge(task) {
 function escapeMermaidLabel(value) {
   return String(value || "")
     .replaceAll('"', "'")
+    .replaceAll("<", "‹")
+    .replaceAll(">", "›")
+    .replaceAll("&", "＆")
     .replaceAll("[", "(")
     .replaceAll("]", ")")
     .replaceAll("{", "(")
@@ -2033,7 +2137,7 @@ function renderFlow() {
   agents.forEach(agent => { agentNames[agent.id] = agent.name; });
   const lines = ["flowchart LR"];
   state.tasks.forEach((task, index) => {
-    const label = escapeMermaidLabel(task.order + ". " + task.title + "<br/>" + (agentNames[task.agent] || task.agent));
+    const label = escapeMermaidLabel(task.order + ". " + task.title + " · " + (agentNames[task.agent] || task.agent));
     const nodeId = "T" + index;
     const style = task.status === "done" ? "fill:#062d16,stroke:#22c55e,stroke-width:1.5px" :
       task.status === "active" ? "fill:#052e3d,stroke:#06b6d4,stroke-width:2px" :
@@ -2113,7 +2217,7 @@ function renderFlow() {
   
   root.innerHTML = `
     <div class="bg-zinc-950/80 border border-white/5 rounded-xl p-4 mb-4 overflow-x-auto flex justify-center">
-      <div class="mermaid min-w-[300px] w-full flex justify-center">${lines.join("\n")}</div>
+      <div class="mermaid min-w-[300px] w-full flex justify-center">${escapeHtml(lines.join("\n"))}</div>
     </div>
     <div class="space-y-2">${stepList}</div>
   `;
@@ -2283,6 +2387,11 @@ function notify(type, message) {
 }
 
 function renderAll() {
+  const warning = getEl("storageWarning");
+  warning.hidden = !preserveUnknownStorage;
+  warning.textContent = !preserveUnknownStorage ? "" : currentLanguage === "zh-CN"
+    ? "浏览器存储不可用或原记录不兼容，已暂停自动保存。请导出当前工作，再选择导入可用记录或清除本地状态。"
+    : "Browser storage is unavailable or incompatible. Autosave is paused to preserve it. Export your work before importing a valid record or clearing local state.";
   syncWindow();
   getEl("goalInput").value = state.goal || getEl("goalInput").value || "";
   if (state.finalMarkdown) {
@@ -2374,7 +2483,7 @@ function boot() {
   syncWindow();
   bindStaticEvents();
   renderAll();
-  addLog("System", "runtime.started", { version: VERSION }, "AgentFlow v0.2.1 dependency-aware local runtime initialized.");
+  addLog("System", "runtime.started", { version: VERSION }, "AgentFlow v0.3.0 dependency-aware local runtime initialized.");
   renderAll();
 }
 

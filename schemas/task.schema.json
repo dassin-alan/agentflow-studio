@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "agent",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "agent": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "status": {
+      "enum": [
+        "planned",
+        "active",
+        "review",
+        "done",
+        "blocked",
+        "failed"
+      ]
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "uniqueItems": true
+    },
+    "output": {
+      "type": "string"
+    },
+    "brief": {
+      "type": "string"
+    },
+    "expectedOutput": {
+      "type": "string"
+    },
+    "order": {
+      "type": "integer"
+    },
+    "depends_on": false
+  }
+}

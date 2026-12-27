@@ -1,11 +1,13 @@
 # AgentFlow
 
+**What happens to active work when an incompatible record is imported?** [Case study and design decisions](docs/engineering.md) · [Project origins](PROVENANCE.md) · [CI runs](https://github.com/dassin-alan/agentflow-studio/actions/workflows/ci.yml)
+
 > **Open-source multi-agent orchestration workspace.**
 > Turn multiple AI agents into a collaborative development team.
 
 AgentFlow helps you coordinate multiple AI coding agents, automation agents, reviewers, and testers in a structured workflow. Instead of asking one model to do everything, AgentFlow decomposes complex tasks into subtasks and routes them to specialized agents — with a visual workspace so you can see what's happening.
 
-> **Latest release: v0.2.1 Dependency-aware Local Runtime** — open `index.html` in your browser to run a persistent local agent workflow with DAG-based task dependencies, Ready / Waiting step states, dependency context prompts, and portable RunRecord JSON import/export. No backend, no database, no API keys, and no build step required. Backend and API integrations are planned for later milestones. See [ROADMAP.md](./ROADMAP.md).
+> **v0.3.0 · Local protocol and dependency-aware runtime** — open `index.html` in your browser to run a persistent local agent workflow with DAG-based task dependencies, Ready / Waiting step states, dependency context prompts, and portable RunRecord JSON import/export. No backend, no database, no API keys, and no build step required. Backend and API integrations are planned for later milestones. See [ROADMAP.md](./ROADMAP.md).
 
 ## Live Demo
 
@@ -63,7 +65,7 @@ Unlike single-agent workflows, AgentFlow treats AI tools as a **team**:
 - **Tester Agent** — test cases, bug reproduction, UX feedback, quality reports
 - **Assistant Agent** — documentation, small fixes, routine tasks
 
-Each agent has a defined role and a place in the workflow. In v0.2.1, you stay in control: AgentFlow prepares handoff prompts and records pasted outputs, but it does not call agent tools automatically.
+Each agent has a defined role and a place in the workflow. In v0.3.0, you stay in control: AgentFlow prepares handoff prompts and records pasted outputs, but it does not call agent tools automatically.
 
 ---
 
@@ -97,13 +99,13 @@ start index.html       # Windows
 xdg-open index.html    # Linux
 ```
 
-That's it. No `npm install`, no `pip install`, no API keys. v0.2.1 is a self-contained dependency-aware local runtime.
+That's it. No `npm install`, no `pip install`, no API keys. v0.3.0 is a self-contained dependency-aware local runtime.
 
-> **Note:** v0.2.1 uses Tailwind CDN and Mermaid CDN for convenience. An internet connection is required for full styling and diagrams. The runtime state itself is local and stored in your browser.
+> **Note:** v0.3.0 uses Tailwind CDN and Mermaid CDN for convenience. An internet connection is required for full styling and diagrams. The runtime state itself is local and stored in your browser.
 
 ---
 
-## Project Structure (v0.2.1)
+## Project Structure (v0.3.0)
 
 ```text
 agentflow-studio/
@@ -126,7 +128,7 @@ agentflow-studio/
     └── 3d-earth-demo/
 ```
 
-> Backend apps and packages are intentionally deferred to later milestones. v0.2.1 remains a single-file local runtime.
+> Backend apps and packages are intentionally deferred to later milestones. v0.3.0 remains a single-file local runtime.
 
 ---
 
@@ -176,8 +178,8 @@ steps:
 |---------|------|--------|
 | v0.1.0 | Static demo — agent list, task board, mock workflow | ✅ Complete |
 | v0.2.0 | Local Runtime — localStorage, state machine, prompt handoff, run replay | ✅ Complete |
-| v0.2.1 | Dependency-aware Local Runtime — DAG dependencies, Ready / Waiting states, dependency context prompts, RunRecord validation | 🟢 Active |
-| v0.3.0 | Agent Protocol — standardized task input/output schema | 📋 Planned |
+| v0.2.1 | Dependency-aware Local Runtime — DAG dependencies, Ready / Waiting states, dependency context prompts, RunRecord validation | ✅ Complete |
+| v0.3.0 | Agent Protocol — standardized task input/output schema | 🟢 Active |
 | v0.4.0 | API integration — backend storage and real model adapters | 📋 Planned |
 | v0.5.0 | Review & test loop — automated code review and QA | 📋 Planned |
 | v1.0.0 | Stable release — full visual workspace, plugin system | 📋 Planned |
@@ -186,39 +188,11 @@ See [ROADMAP.md](./ROADMAP.md) for details.
 
 ---
 
-## Agent Protocol (Planned for v0.3)
+## Agent Protocol v0.3
 
-The examples below document the draft direction for v0.3. They are not a finalized protocol or an automated integration in v0.2.1:
-
-**Task Input:**
-```json
-{
-  "id": "task-001",
-  "title": "Build 3D Earth Website",
-  "type": "frontend",
-  "assigned_to": "coder",
-  "status": "pending",
-  "input": {
-    "goal": "Create an interactive 3D Earth website",
-    "constraints": ["single HTML file", "mouse rotation", "wheel zoom", "cyberpunk style"]
-  },
-  "expected_output": "HTML code"
-}
-```
-
-**Task Output:**
-```json
-{
-  "task_id": "task-001",
-  "agent": "coder",
-  "status": "completed",
-  "output": "Generated code...",
-  "issues": [],
-  "next_steps": ["Send to reviewer", "Run visual QA"]
-}
-```
-
-See [docs/agent-protocol.md](./docs/agent-protocol.md) for the current draft.
+Import the [one-task example](examples/run-record.json), inspect the result and export it again.
+[Five JSON schemas](schemas/run-record.schema.json) define the exchange format. The
+[import contract](docs/agent-protocol.md) explains legacy records and graph validation.
 
 ---
 

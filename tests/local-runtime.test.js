@@ -186,7 +186,7 @@ function testRuntimeStateAndPersistence() {
   const { context } = loadRuntime();
 
   assert.ok(context.window.AgentFlowState, "window.AgentFlowState should exist");
-  assert.strictEqual(context.window.AgentFlowState.version, "0.2.1");
+  assert.strictEqual(context.window.AgentFlowState.version, "0.3.0");
   assert.match(context.window.AgentFlowState.runId, /^run_/);
   assert.ok(context.window.AgentFlowRuntime, "AgentFlowRuntime should expose testable runtime actions");
 
@@ -235,7 +235,7 @@ function testRunRecordImportExportReplay() {
   runtime.submitStepOutput(context.window.AgentFlowState.tasks[0].id, "Recorded output");
 
   const record = runtime.createRunRecord();
-  assert.strictEqual(record.version, "0.2.1");
+  assert.strictEqual(record.version, "0.3.0");
   assert.ok(record.runId);
   assert.ok(Array.isArray(record.outputs));
   assert.ok(record.outputs.length > 0);
@@ -504,6 +504,116 @@ function testDynamicInterfaceCopySwitchesWithoutTranslatingRunData() {
   assert.strictEqual(context.window.AgentFlowState.goal, "Build a bilingual control panel");
 }
 
+function testProtocolBoundary() {
+  const { context } = loadRuntime();
+  const runtime = context.AgentFlowRuntime;
+  context.document.getElementById("goalInput").value = "Preserve this run";
+  runtime.decompose();
+  runtime.submitStepOutput(context.AgentFlowState.tasks[0].id, "Local work", "done");
+  const good = runtime.createRunRecord();
+  const work = state => JSON.stringify([state.runId, state.goal, state.currentStepId,
+    state.tasks, state.workflow, state.outputs, state.finalMarkdown]);
+  const before = work(context.AgentFlowState);
+  for (const change of [
+    r => r.schemaVersion = "agentflow.runrecord.v9",
+    r => r.schemaVersion = null,
+    r => r.tasks[0] = null,
+    r => r.tasks[0].dependsOn = 42,
+    r => r.tasks[0].title = {},
+    r => r.workflow[0] = false,
+    r => r.workflow[1].taskId = r.tasks[0].id,
+    r => r.logs = [null],
+    r => r.logs = [{ actor: {}, time: [] }],
+    r => r.tasks[0].order = {},
+    r => r.workflow[0].taskId = "",
+    r => r.outputs[0].submittedAt = {},
+    r => r.tasks[0].depends_on = ["unknown"],
+    r => r.outputs[0].taskId = "missing",
+    r => r.outputs[0].agentId = "tester",
+    r => r.outputs[0].summary = "inconsistent",
+    r => r.outputs[0].executionMode = "remote",
+    r => r.outputs[0].schemaVersion = "unknown",
+    r => r.outputs.push(r.outputs[0])
+  ]) {
+    const invalid = JSON.parse(JSON.stringify(good));
+    invalid.goal = "Must never be saved";
+    change(invalid);
+    assert.strictEqual(runtime.importRunRecord(invalid), false, change.toString());
+    assert.strictEqual(work(context.AgentFlowState), before);
+    assert.strictEqual(work(JSON.parse(context.localStorage.getItem("agentflow:v0.2:state"))), before);
+  }
+  const legacy = {version: "0.2.1", schemaVersion: "agentflow.runrecord.v0.2",
+    tasks: [{id:"a", title:"Archive", agent:"tester", status:"done", output:"saved", depends_on:[]}],
+    outputs: [{taskId:"a", agent:"tester", output:"saved"}], currentStepId:null};
+  assert.strictEqual(runtime.importRunRecord(legacy), true);
+  const migrated = runtime.createRunRecord();
+  assert.strictEqual(migrated.schemaVersion, "agentflow.runrecord.v0.3");
+  assert.strictEqual(migrated.currentStepId, null);
+  assert.strictEqual(migrated.outputs[0].summary, "saved");
+  assert.strictEqual(migrated.outputs[0].executionMode, "manual");
+  assert.strictEqual(runtime.importRunRecord(migrated), true);
+  runtime.deleteTask("a");
+  assert.strictEqual(runtime.createRunRecord().outputs.length, 0);
+}
+
+function testRoundTripIntegrity() {
+  const {context} = loadRuntime();
+  const runtime = context.AgentFlowRuntime;
+  const legacy = {schemaVersion: "agentflow.runrecord.v0.2", tasks: [
+    {id: "a", title: "Draft", agent: "coder", status: "done", output: "edited"},
+    {id: "b", title: "Review", agent: "tester", status: "planned", dependsOn: ["a"]}
+  ], workflow: [{id:"a"}, {taskId:"b"}], outputs:[{taskId:"a", agent:"coder", output:"draft"}]};
+  assert.equal(runtime.importRunRecord(legacy), true);
+  const saved = runtime.createRunRecord();
+  assert.equal(saved.outputs[0].summary, "edited");
+  assert.equal(saved.workflow[1].dependsOn[0], "a");
+  legacy.tasks[1].depends_on = [];
+  assert.equal(runtime.importRunRecord(legacy), false);
+
+  const record = JSON.parse(fs.readFileSync(path.join(repoRoot,"examples/run-record.json"),"utf8"));
+  const task = record.tasks[0];
+  task.title = "<em>Review</em>";
+  task.order = 0;
+  task.expectedOutput = "";
+  task.output = record.outputs[0].summary = "";
+  assert.equal(runtime.importRunRecord(record), true);
+  assert.ok(!context.document.getElementById("flowView").innerHTML.includes("<em>Review</em>"));
+  const exported = runtime.createRunRecord();
+  assert.equal(exported.tasks[0].order, 0);
+  assert.equal(exported.tasks[0].expectedOutput, "");
+  assert.equal(exported.outputs[0].evidence[0], "Synthetic input");
+  exported.outputs[0].evidence.pop();
+  assert.equal(runtime.createRunRecord().outputs[0].evidence.length, 1);
+  runtime.updateTask(task.id, {output: "Edited by hand"});
+  const modified = runtime.createRunRecord();
+  assert.equal(modified.outputs[0].executionMode, "manual");
+  assert.equal(modified.outputs[0].evidence.length, 0);
+  assert.ok(runtime.validateRunRecord(JSON.parse(context.localStorage.getItem("agentflow:v0.2:state"))).valid);
+  for (const change of [
+    r => r.tasks[0].dependsOn = [""],
+    r => r.workflow[0].prompt = {},
+    r => r.workflow[0].depends_on = [],
+    r => delete r.workflow[0].taskId,
+    r => r.version = 3,
+    r => r.runId = ""
+  ]) {
+    const bad = JSON.parse(JSON.stringify(modified));
+    change(bad);
+    assert.equal(runtime.importRunRecord(bad), false, change.toString());
+  }
+}
+function testNewerStorageIsPreserved() {
+  const store = createLocalStorage();
+  const raw = JSON.stringify({schemaVersion: "agentflow.runrecord.v9", goal: "Future work", tasks: []});
+  store.setItem("agentflow:v0.2:state", raw);
+  const {context} = loadRuntime({localStorage:store, console:{...console,warn(){}}});
+  assert.strictEqual(store.getItem("agentflow:v0.2:state"), raw);
+  assert.match(context.document.getElementById("storageWarning").textContent, /export/i);
+}
+
+testNewerStorageIsPreserved();
+testRoundTripIntegrity();
+testProtocolBoundary();
 testRuntimeStateAndPersistence();
 testTaskStateMachinePromptAndRunner();
 testRunRecordImportExportReplay();

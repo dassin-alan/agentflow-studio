@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "agentflow.runrecord.v0.3",
+  "version": "0.3.0",
+  "runtime": "local",
+  "goal": "Inspect a synthetic handoff",
+  "agents": [
+    {
+      "id": "tester",
+      "name": "Tester"
+    }
+  ],
+  "currentStepId": null,
+  "tasks": [
+    {
+      "id": "review",
+      "title": "Check the fixture",
+      "agent": "tester",
+      "status": "done",
+      "dependsOn": [],
+      "output": "Fixture checked"
+    }
+  ],
+  "workflow": [
+    {
+      "taskId": "review",
+      "dependsOn": [],
+      "agent": "tester"
+    }
+  ],
+  "outputs": [
+    {
+      "schemaVersion": "agentflow.output.v0.3",
+      "taskId": "review",
+      "agentId": "tester",
+      "executionMode": "demo",
+      "summary": "Fixture checked",
+      "status": "done",
+      "artifacts": [],
+      "evidence": [
+        "Synthetic input"
+      ],
+      "limitations": [
+        "No external execution"
+      ]
+    }
+  ],
+  "logs": []
+}
