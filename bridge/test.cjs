@@ -1,0 +1,6 @@
+const assert=require('node:assert/strict')
+const adapter=require('./export.cjs')
+const plan=adapter.plan({schemaVersion:'agentflow.runrecord.v0.3',tasks:[{id:'b',agent:'node',dependsOn:['a']},{id:'a',agent:'python',dependsOn:[]}]})
+assert.deepEqual(plan.tasks.map(t=>t.task_id),['a','b'])
+assert.throws(()=>adapter.plan({schemaVersion:'agentflow.runrecord.v0.3',tasks:[{id:'x',agent:'node',dependsOn:['x']}]}))
+assert.throws(()=>adapter.plan({tasks:[]}))

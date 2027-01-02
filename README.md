@@ -234,3 +234,13 @@ Good first issues are tagged with [`good first issue`](https://github.com/dassin
 <p align="center">
   <b>AgentFlow</b> — Make AI agents work as a team.
 </p>
+
+## Local scheduling bridge
+
+Export v0.3 tasks in topological order. Each agent ID names one required capability. Cycles, duplicate IDs and missing dependencies stop the export. Run state stays in the original record.
+
+~~~sh
+node bridge/export.cjs bridge/analysis.json
+~~~
+
+[AgentDeck integration](https://github.com/dassin-alan/agentdeck)
