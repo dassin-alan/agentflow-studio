@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
+      - run: node bridge/test.cjs
       - run: node tests/local-runtime.test.js
       - run: npm ci --prefix checks/browser --ignore-scripts
       - run: node checks/browser/node_modules/playwright/cli.js install --with-deps chromium

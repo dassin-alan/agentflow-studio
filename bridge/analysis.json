@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "agentflow.runrecord.v0.3",
+  "tasks": [
+    {
+      "id": "inspect",
+      "agent": "validate",
+      "dependsOn": []
+    },
+    {
+      "id": "average",
+      "agent": "python",
+      "dependsOn": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "total",
+      "agent": "node",
+      "dependsOn": [
+        "inspect"
+      ]
+    }
+  ]
+}
